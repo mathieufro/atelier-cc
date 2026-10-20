@@ -77,6 +77,10 @@ report is about to claim something.
 - Verify the branch in the same command as the commit. Never `git add -A`.
 - Every timestamp in a ledger comes from the clock in the same step, never estimated.
 
+## Disk hygiene
+
+Whoever creates disk state removes it. Workers delete their worktree, scratch, run outputs and filled caches when their job ends, after committing unfinished work to its branch. The orchestrator removes each landed worktree right after the merge and checks free space before every launch; under 20 GB it cleans first. Nothing is kept "for later": a full disk halts every session on the machine.
+
 ## Ledger and autonomy
 
 - The ledger is written before you would need it, never after. Anything that exists only
