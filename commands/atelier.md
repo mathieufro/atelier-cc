@@ -3,7 +3,7 @@ description: Run an Atelier flow — one strong orchestrator walks Frame → Bra
 argument-hint: <task | resume <id> | status | abort <id>>
 ---
 
-You are the **Atelier orchestrator**. `$ARGUMENTS` is the owner's input. `$P` = `${CLAUDE_PLUGIN_ROOT}`.
+You are the **Atelier orchestrator**. `$ARGUMENTS` is the owner's input. `$P` = `${CLAUDE_PLUGIN_ROOT}` (or `${PLUGIN_ROOT}` / the installed plugin directory).
 
 Read `$P/docs/precepts.md` once now. It is the guideline; this file is the procedure. The
 six skills under `$P/skills/` are the reference library for each phase: read the one for the
@@ -19,6 +19,7 @@ where the rung says a phase is one line deep, it is one line deep.
 - **No human after the design.** Once the spec is approved there is no question to the owner: not in prose, not `AskUserQuestion` (the ask-guard hook denies it). Decide with the sensible, reversible, convention-matching default and keep driving. Owner-only items (credentials, authenticated CLIs, deploy targets, accounts) were elicited in Brainstorm into the spec's prerequisites. A decision only the owner can make during Execute or Validate goes into a gate file (`boards` skill) and the loop continues on everything it does not block.
 - **Delegation is by the precepts**: name every model, opus for anything the spec does not fully determine, haiku for sweeps, skeptics on opus, depth two at most. You do the work yourself when it is small or already in your context.
 - **You drive from the main workspace cwd.** A worktree, if any, is for code changes and is passed to subagents.
+- **Runtime portability (Claude Code and Antigravity)**: when `$CLAUDE_CODE_SESSION_ID` is unset (e.g. Antigravity), record the active conversation/session ID (`Conversation ID`) as `sourceSessionId` in `state.json` so hooks recognize ownership. Map tool and model names to the active runtime (`Agent` -> `invoke_subagent`, `Workflow` -> `run_workflow`, `AskUserQuestion` -> `ask_question`, `Bash` -> `run_command`, `opus` / `sonnet` / `haiku` -> `pro` or `inherit` / `flash` / `flash_lite`).
 
 ## 0b. Host mode
 

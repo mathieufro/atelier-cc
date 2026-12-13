@@ -86,11 +86,7 @@ python3 "$P/scripts/proof-board.py" .atelier/pipelines/<id>/board
 ```
 
 writes `board/site/index.html` and the media it references (images to jpg, audio to mp3,
-text inlined and capped; identical media published once). Then publish with the Artifact
-tool: `file_path` the page, `files` mapping `proof/_m/*` from the site dir, and
-`capabilities: {db: {}}` on the first publish (load the `artifact-capabilities` skill before
-passing capabilities). Republish to the same URL for every round; the owner's verdicts live
-in the database, not in the page, so a republish keeps them.
+text inlined and capped; identical media published once).
 
 **Look before you publish.** Render the built page at desktop and phone width and look at
 it: every card's buttons and note field must be usable (the note spans the card), nothing
@@ -99,29 +95,51 @@ overflows, and the page reads as the kind of board it is. With a headless browse
 `ATELIER_PLAYWRIGHT_CORE`, `ATELIER_HEADLESS_SHELL`) fails on a squeezed note field. A board
 the owner cannot fill in costs a round; a look costs a minute.
 
-Large boards: a publish carries at most 255 files and a version at most 512, so publish the
-page with the first chunk of media (with `capabilities`), then the rest in chunks of 250 with
-`url`, and on a later round publish only the media that changed (keep the list of media
-already published next to the board). Media go as jpg and mp3; text is inlined; no ESC bytes
-in inlined logs.
+**Universal host (`coord` sync server — Claude Code and Antigravity):** when a `coord`
+server is configured (`coord whoami` works), publish directly to it so both runtimes share
+one URL and SQLite verdict store:
+
+```bash
+coord board publish <slug> .atelier/pipelines/<id>/board \
+  --title "<Board title>" --kind <decision|proof|questions|board> \
+  [--pipeline <id>] [--child <child>]
+```
+
+This uploads `index.html` and only new/changed `proof/_m/*` files, returns the stable
+`https://.../boards/<slug>/` URL, and keeps existing owner verdicts in SQLite on every
+republish.
+
+**Claude Artifact tool fallback:** when no `coord` server is configured and running in Claude
+Code, publish with the Artifact tool: `file_path` the page, `files` mapping `proof/_m/*`
+from the site dir, and `capabilities: {db: {}}` on the first publish (load the
+`artifact-capabilities` skill before passing capabilities). Republish to the same URL for
+every round; the owner's verdicts live in the database, not in the page, so a republish
+keeps them. Large boards: a publish carries at most 255 files and a version at most 512, so
+publish the page with the first chunk of media (with `capabilities`), then the rest in
+chunks of 250 with `url`, and on a later round publish only the media that changed (keep the
+list of media already published next to the board). Media go as jpg and mp3; text is inlined;
+no ESC bytes in inlined logs.
 
 Each card shows my verdict frozen in the page and offers the owner three buttons (ok, issue,
 skip) plus a note; a decision card offers its options. The page writes to the `verdicts`
-collection, one document per card id: `{id, verdict, note, at}` (for decisions, `verdict`
-is the option id).
+backend (`coord` `/ui/api/boards/<slug>/verdicts` or Artifact `db`), one record per card
+id: `{id, verdict, note, at}` (for decisions, `verdict` is the option id).
 
 ## Read back
 
-- `read_db` with `db_op:"list"` on `verdicts` (page with `next_cursor`), or `query` ordered by
-  `at` descending to see what changed since the last round.
+- **With `coord`:** run `coord board verdicts <slug> --backup .atelier/pipelines/<id>/board/verdicts-$(date +%F).json`
+  (or `--json`). Restore from backup with `coord board restore <slug> <file>`.
+- **With Claude Artifact DB:**
+  - `read_db` with `db_op:"list"` on `verdicts` (page with `next_cursor`), or `query` ordered by
+    `at` descending to see what changed since the last round.
+  - Every write back to the database is pinned with `if_version` from the document you read;
+    an unpinned batch silently writes nothing when a version moved.
+  - Back up the verdicts to `board/verdicts-<date>.json` after every round. One republish
+    under a new account killed a link once; the verdicts were restored from the backup with a
+    `write_db` batch.
+  - Comment threads on the board are design rulings: reply with what you did, then resolve
+    only the threads you acted on.
 - Owner notes often arrive with `verdict:null`: read the note, it is the verdict.
-- Every write back to the database is pinned with `if_version` from the document you read;
-  an unpinned batch silently writes nothing when a version moved.
-- Back up the verdicts to `board/verdicts-<date>.json` after every round. One republish
-  under a new account killed a link once; the verdicts were restored from the backup with a
-  `write_db` batch.
-- Comment threads on the board are design rulings: reply with what you did, then resolve
-  only the threads you acted on.
 
 ## The round
 

@@ -30,11 +30,19 @@ source "$ROOT/lib/common.sh"
 require_jq
 
 input="$(cat)"
-sid="$(printf '%s' "$input" | jq -r '.session_id // empty')"
+rt="$(hook_runtime "$input")"
+sid="$(hook_session_id "$input")"
 [ -n "$sid" ] || exit 0
+if [ "$rt" = "antigravity" ]; then
+  term_reason="$(printf '%s' "$input" | jq -r '.terminationReason // empty' 2>/dev/null || true)"
+  case "$term_reason" in
+    USER_CANCELED|ERROR|MAX_FORCED_INVOCATIONS|MAX_TOKEN_BUDGET_EXCEEDED) exit 0 ;;
+  esac
+fi
 cwd="$(printf '%s' "$input" | jq -r '.cwd // empty')"
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null || true
 wsp="$(find_workspace_root "${cwd:-$PWD}")"
+driver="$(driver_doc_path "$ROOT")"
 
 sp="$(find_owned_running_pipeline "$wsp" "$sid")"
 if [ -z "$sp" ]; then
@@ -52,7 +60,14 @@ ptype="$(jq -r 'if .rung != null then "rung \(.rung)" else (.type // "rung ?") e
 phase="$(jq -r '.phase // empty' "$sp" 2>/dev/null || true)"
 pdir="$(dirname "$sp")"
 
-block() { jq -nc --arg r "$1" '{decision: "block", reason: $r}'; exit 0; }
+block() {
+  if [ "$rt" = "antigravity" ]; then
+    jq -nc --arg r "$1" '{decision: "continue", reason: $r}'
+  else
+    jq -nc --arg r "$1" '{decision: "block", reason: $r}'
+  fi
+  exit 0
+}
 
 # --- failed → terminal → ALLOW ---
 [ "$status" = "failed" ] && exit 0
@@ -61,9 +76,9 @@ block() { jq -nc --arg r "$1" '{decision: "block", reason: $r}'; exit 0; }
 if [ "$status" = "complete" ]; then
   term="$(terminal_stage_for_state "$sp")"
   if [ -n "$term" ] && ! stage_done "$sp" "$term"; then
-    block "PREMATURE COMPLETE BLOCKED — pipeline ${pid} (${ptype}) is marked status:\"complete\" but the terminal stage '${term}' is NOT in done[]. $(ledger_line "$sp"). You stopped early — the rest of the flow never ran. Set status:\"running\", awaiting:null, set phase to the first remaining stage, and keep driving (re-read ${ROOT}/commands/atelier.md for the flow). You may complete ONLY once '${term}' is in done[]."
+    block "PREMATURE COMPLETE BLOCKED — pipeline ${pid} (${ptype}) is marked status:\"complete\" but the terminal stage '${term}' is NOT in done[]. $(ledger_line "$sp"). You stopped early — the rest of the flow never ran. Set status:\"running\", awaiting:null, set phase to the first remaining stage, and keep driving (re-read ${driver} for the flow). You may complete ONLY once '${term}' is in done[]."
   fi
-  rm -f "$pdir/.heartbeat" "$pdir/.await-since" 2>/dev/null || true   # tidy sidecars
+  rm -f "$pdir/.heartbeat" "$pdir/.heartbeat-sent" "$pdir/.await-since" 2>/dev/null || true   # tidy sidecars
   exit 0
 fi
 
@@ -94,4 +109,4 @@ fi
 # --- status==running AND awaiting==null → mid-autonomous → BLOCK ---
 # Self-contained reason so a post-compaction orchestrator re-grounds itself.
 rm -f "$pdir/.await-since" 2>/dev/null || true
-block "You are the Atelier orchestrator for pipeline ${pid} (type ${ptype}), mid-autonomous execution. Do NOT yield. Re-read the driver at ${ROOT}/commands/atelier.md, the pipeline state at ${sp}, and its brief.md + PROGRESS.md, then continue driving at phase '${phase}'. $(ledger_line "$sp"). Update state.json (a single Write) as you advance."
+block "You are the Atelier orchestrator for pipeline ${pid} (type ${ptype}), mid-autonomous execution. Do NOT yield. Re-read the driver at ${driver}, the pipeline state at ${sp}, and its brief.md + PROGRESS.md, then continue driving at phase '${phase}'. $(ledger_line "$sp"). Update state.json (a single Write) as you advance."

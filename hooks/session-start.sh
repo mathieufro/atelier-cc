@@ -16,11 +16,21 @@ source "$ROOT/lib/common.sh"
 require_jq
 
 input="$(cat)"
-sid="$(printf '%s' "$input" | jq -r '.session_id // empty')"
+rt="$(hook_runtime "$input")"
+sid="$(hook_session_id "$input")"
 src="$(printf '%s' "$input" | jq -r '.source // empty')"
 cwd="$(printf '%s' "$input" | jq -r '.cwd // empty')"
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null || true
 wsp="$(find_workspace_root "${cwd:-$PWD}")"
+driver="$(driver_doc_path "$ROOT")"
+
+emit_start() {
+  if [ "$rt" = "antigravity" ]; then
+    emit_ag_system_message "$1"
+  else
+    emit_additional_context SessionStart "$1"
+  fi
+}
 
 # Owned + running → full re-ground.
 sp=""
@@ -31,7 +41,7 @@ if [ -n "$sp" ]; then
   phase="$(jq -r '.phase // empty' "$sp" 2>/dev/null || true)"
   task="$(jq -r '.task // empty' "$sp" 2>/dev/null || true)"; task="${task:0:400}"
   term="$(terminal_stage_for_state "$sp")"
-  emit_additional_context SessionStart "You are the Atelier orchestrator and pipeline ${pid} (${ptype}) is still RUNNING (context was just ${src:-started}). Re-read ${ROOT}/commands/atelier.md, ${sp}, and the brief.md + PROGRESS.md beside it, then resume driving at phase '${phase}'. Do NOT stop until '${term}' is in done[] and you set status:\"complete\".
+  emit_start "You are the Atelier orchestrator and pipeline ${pid} (${ptype}) is still RUNNING (context was just ${src:-started}). Re-read ${driver}, ${sp}, and the brief.md + PROGRESS.md beside it, then resume driving at phase '${phase}'. Do NOT stop until '${term}' is in done[] and you set status:\"complete\".
 TASK: ${task}
 LEDGER: $(ledger_line "$sp")"
   exit 0
@@ -42,7 +52,7 @@ other="$(find_any_running_pipeline "$wsp")"
 if [ -n "$other" ]; then
   opid="$(jq -r '.id // empty' "$other" 2>/dev/null || true)"
   ophase="$(jq -r '.phase // empty' "$other" 2>/dev/null || true)"
-  emit_additional_context SessionStart "An Atelier pipeline (${opid}) is marked running at phase '${ophase}' but is not owned by this session. To continue it: /atelier resume ${opid}"
+  emit_start "An Atelier pipeline (${opid}) is marked running at phase '${ophase}' but is not owned by this session. To continue it: /atelier resume ${opid}"
   exit 0
 fi
 exit 0

@@ -56,6 +56,14 @@ PY
   grep -q 'No proof attached yet' "$TMP/b/site/index.html"
 }
 
+@test "generated board supports both Claude Artifact DB and same-origin HTTP persistence" {
+  mkboard "$TMP/b" decision check
+  grep -q 'window\.claude?.use?.("db")' "$TMP/b/site/index.html"
+  grep -q '/ui/api/boards/' "$TMP/b/site/index.html"
+  grep -q 'x-coord-ui' "$TMP/b/site/index.html"
+  grep -q 'dataset\.boardApi' "$TMP/b/site/index.html"
+}
+
 @test "rendered: the note field spans the card at desktop and phone width" {
   pw="${ATELIER_PLAYWRIGHT_CORE:-}"
   shell="${ATELIER_HEADLESS_SHELL:-}"

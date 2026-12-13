@@ -19,19 +19,24 @@ source "$ROOT/lib/common.sh"
 require_jq
 
 input="$(cat)"
-sid="$(printf '%s' "$input" | jq -r '.session_id // empty')"
-[ -n "$sid" ] || exit 0
+rt="$(hook_runtime "$input")"
+sid="$(hook_session_id "$input")"
+done_out() {
+  [ "$rt" = "antigravity" ] && printf '{}\n'
+  exit 0
+}
+[ -n "$sid" ] || done_out
 cwd="$(printf '%s' "$input" | jq -r '.cwd // empty')"
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null || true
 wsp="$(find_workspace_root "${cwd:-$PWD}")"
 
 sp="$(find_owned_running_pipeline "$wsp" "$sid")"
-[ -n "$sp" ] || exit 0
+[ -n "$sp" ] || done_out
 
 status="$(jq -r '.status // empty' "$sp" 2>/dev/null || true)"
 awaiting="$(jq -r '.awaiting // empty' "$sp" 2>/dev/null || true)"
-[ "$status" = "running" ] || exit 0
-[ "$awaiting" = "user" ] && exit 0           # interactive → stay quiet
+[ "$status" = "running" ] || done_out
+[ "$awaiting" = "user" ] && done_out           # interactive → stay quiet
 
 # Throttle: bump the sidecar counter; speak only every HEARTBEAT_EVERY calls.
 pdir="$(dirname "$sp")"
@@ -41,17 +46,11 @@ count=0
 [[ "$count" =~ ^[0-9]+$ ]] || count=0
 count=$((count + 1))
 printf '%s\n' "$count" > "$cfile" 2>/dev/null || true
+
+# Antigravity PostToolUse does not inject additionalContext; pre-invocation.sh does.
+[ "$rt" = "antigravity" ] && done_out
+
 [ $((count % HEARTBEAT_EVERY)) -eq 0 ] || exit 0
 
-pid="$(jq -r '.id // empty' "$sp" 2>/dev/null || true)"
-ptype="$(jq -r 'if .rung != null then "rung \(.rung)" else (.type // "rung ?") end' "$sp" 2>/dev/null || true)"
-phase="$(jq -r '.phase // empty' "$sp" 2>/dev/null || true)"
-task="$(jq -r '.task // empty' "$sp" 2>/dev/null || true)"; task="${task:0:300}"
-term="$(terminal_stage_for_state "$sp")"
-
-msg="⏳ Atelier heartbeat — you are the orchestrator for pipeline ${pid} (${ptype}), phase '${phase}', mid-autonomous execution. Do NOT stop early or drift from the original task.
-TASK: ${task}
-LEDGER: $(ledger_line "$sp")
-DEFINITION OF DONE: you may set status:\"complete\" ONLY after '${term}' is in done[]. Walk every remaining phase (a phase may be one line deep by the rung's judgment, never absent). Keep state.json's done[]/phase current, and set awaiting before any yield."
-emit_additional_context PostToolUse "$msg"
+emit_additional_context PostToolUse "$(heartbeat_message "$sp")"
 exit 0

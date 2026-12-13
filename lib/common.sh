@@ -189,3 +189,52 @@ emit_additional_context() { # <hookEventName> <text>
   jq -nc --arg e "$1" --arg t "$2" \
     '{hookSpecificOutput: {hookEventName: $e, additionalContext: $t}}'
 }
+
+# Detect runtime from hook stdin JSON: Antigravity passes camelCase `conversationId`
+# without Claude Code's snake_case `session_id`.
+hook_runtime() { # <json>
+  local sid cid
+  sid="$(printf '%s' "$1" | jq -r '.session_id // empty' 2>/dev/null || true)"
+  if [ -n "$sid" ]; then
+    printf 'claude\n'
+    return 0
+  fi
+  cid="$(printf '%s' "$1" | jq -r '.conversationId // empty' 2>/dev/null || true)"
+  if [ -n "$cid" ]; then
+    printf 'antigravity\n'
+    return 0
+  fi
+  printf 'claude\n'
+}
+
+hook_session_id() { # <json>
+  printf '%s' "$1" | jq -r '.session_id // .conversationId // empty' 2>/dev/null || true
+}
+
+driver_doc_path() { # <plugin-root>
+  local root="$1"
+  if [ -f "$root/commands/atelier.md" ]; then
+    printf '%s\n' "$root/commands/atelier.md"
+  elif [ -f "$root/skills/atelier-cmd-atelier/SKILL.md" ]; then
+    printf '%s\n' "$root/skills/atelier-cmd-atelier/SKILL.md"
+  else
+    printf '%s\n' "$root/commands/atelier.md"
+  fi
+}
+
+# Emit an Antigravity systemMessage step injection (SessionStart / PreInvocation).
+emit_ag_system_message() { # <text>
+  jq -nc --arg t "$1" '{injectSteps: [{systemMessage: {systemMessage: $t}}]}'
+}
+
+# Format the heartbeat reminder from durable state.json.
+heartbeat_message() { # <state-path>
+  local sp="$1" pid ptype phase task term
+  pid="$(jq -r '.id // empty' "$sp" 2>/dev/null || true)"
+  ptype="$(jq -r 'if .rung != null then "rung \(.rung)" else (.type // "rung ?") end' "$sp" 2>/dev/null || true)"
+  phase="$(jq -r '.phase // empty' "$sp" 2>/dev/null || true)"
+  task="$(jq -r '.task // empty' "$sp" 2>/dev/null || true)"; task="${task:0:300}"
+  term="$(terminal_stage_for_state "$sp")"
+  printf '⏳ Atelier heartbeat — you are the orchestrator for pipeline %s (%s), phase '\''%s'\'', mid-autonomous execution. Do NOT stop early or drift from the original task.\nTASK: %s\nLEDGER: %s\nDEFINITION OF DONE: you may set status:"complete" ONLY after '\''%s'\'' is in done[]. Walk every remaining phase (a phase may be one line deep by the rung'\''s judgment, never absent). Keep state.json'\''s done[]/phase current, and set awaiting before any yield.' \
+    "$pid" "$ptype" "$phase" "$task" "$(ledger_line "$sp")" "$term"
+}

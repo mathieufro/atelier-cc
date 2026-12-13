@@ -331,13 +331,13 @@ textarea{box-sizing:border-box;width:100%;min-height:72px;font:inherit;font-size
     if (writing.get(key)) { writing.set(key, "again"); return; }
     writing.set(key, "busy");
     try {
-      const patch = { id, at: new Date().toISOString() };
+      const at = new Date().toISOString();
+      const patch = { id, at };
       if (field === "verdict") patch.verdict = v.verdict || null; else patch.note = v.note || "";
-      await db.doc("verdicts/" + id).update(patch);
+      await db.write(id, field, patch, v);
       saved.textContent = "saved";
     } catch (e) {
-      try { await db.doc("verdicts/" + id).set({ id, verdict: v.verdict || null, note: v.note || "", at: new Date().toISOString() }); saved.textContent = "saved"; }
-      catch (e2) { saved.textContent = "not saved"; }
+      saved.textContent = "not saved";
     }
     const again = writing.get(key) === "again"; writing.delete(key);
     if (again) save(card, field);
@@ -356,22 +356,72 @@ textarea{box-sizing:border-box;width:100%;min-height:72px;font:inherit;font-size
       const v = state.get(id); if (v.note !== ta.value) { v.note = ta.value; save(card, "note"); }
     });
   }
+  const httpBase = () => {
+    const explicit = document.documentElement.dataset.boardApi;
+    if (explicit) return explicit.replace(/\/+$/, "");
+    const m = /^\/boards\/([^/]+)\//.exec(location.pathname);
+    return m ? "/ui/api/boards/" + m[1] + "/verdicts" : null;
+  };
+  const applyRemote = (rows) => {
+    for (const data of rows) {
+      if (!data) continue;
+      const id = String(data.id);
+      const card = cards.find((c) => c.dataset.id === id); if (!card) continue;
+      const cur = state.get(id);
+      const ta = card.querySelector("textarea");
+      const pendV = pending.some(([pc, pf]) => pc === card && pf === "verdict");
+      const pendN = pending.some(([pc, pf]) => pc === card && pf === "note");
+      if (!writing.get(id + ":verdict") && !pendV) cur.verdict = data.verdict || null;
+      if (!writing.get(id + ":note") && !pendN && document.activeElement !== ta) cur.note = data.note || "";
+      paint(card, cur);
+    }
+    counts(); applyFilter();
+    if (!hydrated) { hydrated = true; pending.splice(0).forEach(([c, f]) => save(c, f)); }
+  };
   const boot = async () => {
-    try { db = await window.claude?.use?.("db"); } catch { db = null; }
-    if (!db) { document.querySelector("[data-offline]").hidden = false; return; }
-    db.collection("verdicts").onSnapshot((snap) => {
-      for (const d of snap.docs) {
-        const data = d.data(); if (!data) continue;
-        const id = String(data.id);
-        const card = cards.find((c) => c.dataset.id === id); if (!card) continue;
-        const cur = state.get(id);
-        if (snap.metadata.hasPendingWrites && (writing.get(id + ":verdict") || writing.get(id + ":note"))) continue;
-        cur.verdict = data.verdict || null; cur.note = data.note || "";
-        paint(card, cur);
-      }
-      counts(); applyFilter();
-      if (!hydrated) { hydrated = true; pending.splice(0).forEach(([c, f]) => save(c, f)); }
-    }, () => { document.querySelector("[data-offline]").hidden = false; });
+    let claudeDb = null;
+    try { claudeDb = await window.claude?.use?.("db"); } catch { claudeDb = null; }
+    if (claudeDb) {
+      db = {
+        write: async (id, field, patch, full) => {
+          try { await claudeDb.doc("verdicts/" + id).update(patch); }
+          catch (e) { await claudeDb.doc("verdicts/" + id).set({ id, verdict: full.verdict || null, note: full.note || "", at: patch.at }); }
+        },
+      };
+      claudeDb.collection("verdicts").onSnapshot((snap) => {
+        if (snap.metadata.hasPendingWrites) {
+          for (const d of snap.docs) {
+            const data = d.data(); if (!data) continue;
+            const id = String(data.id);
+            if (writing.get(id + ":verdict") || writing.get(id + ":note")) return;
+          }
+        }
+        applyRemote(snap.docs.map((d) => d.data()));
+      }, () => { document.querySelector("[data-offline]").hidden = false; });
+      return;
+    }
+    const apiBase = httpBase();
+    if (!apiBase) { document.querySelector("[data-offline]").hidden = false; return; }
+    db = {
+      write: async (id, field, patch) => {
+        const body = field === "verdict" ? { verdict: patch.verdict } : { note: patch.note };
+        const res = await fetch(apiBase + "/" + encodeURIComponent(id), {
+          method: "PUT",
+          headers: { "content-type": "application/json", "x-coord-ui": "1" },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+      },
+    };
+    const hydrate = async () => {
+      const res = await fetch(apiBase, { headers: { accept: "application/json" } });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      document.querySelector("[data-offline]").hidden = true;
+      applyRemote(Array.isArray(data.verdicts) ? data.verdicts : []);
+    };
+    try { await hydrate(); } catch { document.querySelector("[data-offline]").hidden = false; }
+    setInterval(() => hydrate().catch(() => {}), 10000);
   };
   boot();
   const lb = document.querySelector("[data-lb]"), frame = document.querySelector("[data-lb-frame]"), lbImg = document.querySelector("[data-lb-img]"), lbCap = document.querySelector("[data-lb-cap]");

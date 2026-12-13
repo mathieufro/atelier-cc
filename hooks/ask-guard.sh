@@ -34,6 +34,23 @@ source "$ROOT/lib/common.sh"
 require_jq
 
 input="$(cat)"
+rt="$(hook_runtime "$input")"
+sid="$(hook_session_id "$input")"
+
+deny() {
+  if [ "$rt" = "antigravity" ]; then
+    jq -nc --arg r "$1" '{decision: "deny", reason: $r}'
+  else
+    jq -nc --arg r "$1" '{
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: $r
+      }
+    }'
+  fi
+  exit 0
+}
 
 # Host contract (S37): an autonomous host session has no human to answer, in any
 # pipeline state, including before state.json exists. Without the env this
@@ -44,7 +61,6 @@ if atelier_autonomous; then
   # Only an owned running pipeline has a brief.md and a state.json to write;
   # any other task in the session gets a reason that names neither.
   sp=""
-  sid="$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null || true)"
   if [ -n "$sid" ]; then
     cwd="$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null || true)"
     [ -n "$cwd" ] && cd "$cwd" 2>/dev/null || true
@@ -66,17 +82,9 @@ if atelier_autonomous; then
     fi
     reason="Atelier host contract: this session is autonomous (ATELIER_AUTONOMY), so nobody answers questions. Decide with a sensible default and say so in your reply. If you are truly blocked, ${blocked}."
   fi
-  jq -nc --arg r "$reason" '{
-    hookSpecificOutput: {
-      hookEventName: "PreToolUse",
-      permissionDecision: "deny",
-      permissionDecisionReason: $r
-    }
-  }'
-  exit 0
+  deny "$reason"
 fi
 
-sid="$(printf '%s' "$input" | jq -r '.session_id // empty')"
 [ -n "$sid" ] || exit 0
 cwd="$(printf '%s' "$input" | jq -r '.cwd // empty')"
 [ -n "$cwd" ] && cd "$cwd" 2>/dev/null || true
@@ -98,11 +106,4 @@ case "$status" in complete|failed) exit 0 ;; esac      # terminal → ALLOW
 pid="$(jq -r '.id // empty' "$sp" 2>/dev/null || true)"
 phase="$(jq -r '.phase // empty' "$sp" 2>/dev/null || true)"
 reason="Atelier full-autonomy contract: pipeline ${pid} is mid-autonomous execution at phase '${phase}' (status running, awaiting '${awaiting:-null}'). You may NOT ask the user — there is no human in the loop after Brainstorm. Almost always the right move is to DECIDE IT YOURSELF: take the sensible default (the most reasonable, reversible, convention-matching choice) and keep driving — a question you were about to ask is a decision you should make. If a fan-out just returned (awaiting is still 'workflow'), process its result autonomously: on a review's findings — however large or architectural — dispatch the fix to MEET THE SPEC/PLAN, because the spec is the contract; build exactly what it requires and do NOT ask the user to set, confirm, or lower the acceptance bar — then set awaiting:null and continue. status:\"failed\" is the LAST RESORT, only when you LEGITIMATELY CANNOT ADVANCE: a genuine hard blocker with no workable default — e.g. a required credential that is truly absent and nothing can substitute (it should have been captured in the spec's 'Prerequisites / Required Access' section during speccing). Only in that case write failure:{stage,reason,lastError} naming the blocker to ${sp} and stop. Do NOT fail for anything a sensible default would carry. A decision only the owner can make goes into a gate file (gates/<id>.md, VERDICT/SIGNED left blank) and the flow continues on everything it does not block. (If this genuinely IS the Brainstorm phase, you forgot to set awaiting:\"user\" in state.json first — set it, then ask.)"
-jq -nc --arg r "$reason" '{
-  hookSpecificOutput: {
-    hookEventName: "PreToolUse",
-    permissionDecision: "deny",
-    permissionDecisionReason: $r
-  }
-}'
-exit 0
+deny "$reason"
