@@ -1,0 +1,16 @@
+#!/bin/sh
+# A non-login macOS shell may only see the bundled Bash 3.
+set -eu
+case "${1:-}" in
+  session-start|stop|post-tool-use|ask-guard) ;;
+  *) exit 2 ;;
+esac
+if [ "$(uname -s)" = Darwin ]; then
+  for prefix in /opt/homebrew /usr/local; do
+    if [ -x "$prefix/bin/bash" ]; then
+      export PATH="$prefix/bin:$PATH"
+      break
+    fi
+  done
+fi
+exec bash "$(dirname "$0")/../hooks/$1.sh"

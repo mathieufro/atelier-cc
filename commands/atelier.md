@@ -20,6 +20,7 @@ where the rung says a phase is one line deep, it is one line deep.
 - **Delegation is by the precepts**: name every model, opus for anything the spec does not fully determine, haiku for sweeps, skeptics on opus, depth two at most. You do the work yourself when it is small or already in your context.
 - **You drive from the main workspace cwd.** A worktree, if any, is for code changes and is passed to subagents.
 - **Runtime portability (Claude Code and Antigravity)**: when `$CLAUDE_CODE_SESSION_ID` is unset (e.g. Antigravity), record the active conversation/session ID (`Conversation ID`) as `sourceSessionId` in `state.json` so hooks recognize ownership. Map tool and model names to the active runtime (`Agent` -> `invoke_subagent`, `Workflow` -> `run_workflow`, `AskUserQuestion` -> `ask_question`, `Bash` -> `run_command`, `opus` / `sonnet` / `haiku` -> `pro` or `inherit` / `flash` / `flash_lite`).
+- **Codex**: use the [Codex adapter](../codex/skills/atelier/SKILL.md) for session ownership, tools and delegation, including when re-entering from a hook. In Frame use `$CODEX_THREAD_ID` in place of `$CLAUDE_CODE_SESSION_ID`. Never use the parent thread's ID.
 
 ## 0b. Host mode
 

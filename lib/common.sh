@@ -23,14 +23,14 @@ require_jq() { command -v jq >/dev/null 2>&1 || die "jq is required but not inst
 atelier_autonomous() { [ "${ATELIER_AUTONOMY:-}" = "autonomous" ]; }
 
 # Walk up from a directory to the workspace root (first ancestor containing
-# .atelier/ or .git/). The orchestrator always runs with its cwd in the MAIN
+# .atelier/ or .git, including a linked worktree gitfile). Run in the MAIN
 # workspace (worktrees are used only for subagent code changes, and subagents
 # fire SubagentStop — which this plugin does not hook — not the orchestrator's
 # Stop), so walking up from the Stop hook's cwd lands on the right workspace.
 find_workspace_root() {
   local dir="${1:-$PWD}"
   while [ "$dir" != "/" ] && [ -n "$dir" ]; do
-    if [ -d "$dir/.atelier" ] || [ -d "$dir/.git" ]; then
+    if [ -d "$dir/.atelier" ] || [ -e "$dir/.git" ]; then
       printf '%s\n' "$dir"
       return 0
     fi
