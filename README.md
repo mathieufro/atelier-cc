@@ -1,6 +1,6 @@
 # atelier-cc
 
-A Claude Code plugin that runs software work as one flow with dynamic depth. You describe
+A plugin for Claude Code, Antigravity and Codex that runs software work as one flow with dynamic depth. You describe
 the task; a strong orchestrator walks the same seven phases every time, at the depth the
 task warrants:
 
@@ -20,16 +20,38 @@ Migration from the previous pipeline types: [docs/migration.md](docs/migration.m
 ## Requirements
 
 - Bash 4+ (`brew install bash` on macOS), `jq`
-- Claude Code with hooks and slash commands
+- Claude Code, Antigravity or Codex with plugin support
 - Python 3 for the board generator; `sips` and `ffmpeg` when boards carry images or audio
 - The `gestalt` plugin for walks on user-visible surfaces (optional; Validate calls it)
 
 ## Install
 
+### Claude Code
+
 ```
 /plugin marketplace add mathieufro/atelier-cc
 /plugin install atelier@atelier
 ```
+
+### Codex
+
+From a shell with Bash 4+ and jq on PATH, install the plugin and start a fresh session.
+
+```sh
+codex plugin marketplace add mathieufro/atelier-cc
+codex plugin add atelier@atelier-cc
+```
+
+For a local checkout, use `codex plugin marketplace add "$PWD"` at its root instead
+of the first command. Review the four plugin hooks in `/hooks` before relying on
+them. Recheck trust after updates. Codex only runs the question guard when it
+emits a matching PreToolUse event. The skill also enforces the gate in prose.
+
+Invoke `$atelier:atelier status`, `$atelier:atelier <task>`,
+`$atelier:atelier resume <id>` or `$atelier:atelier abort <id>`. The adapter
+loads the shared driver and the six phase guides on demand. Check status before
+taking over a run from another client. Resume explicitly only after the previous
+orchestrator has stopped.
 
 ## Use
 
